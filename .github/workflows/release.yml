@@ -1,0 +1,118 @@
+name: Build desktop release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag for the selected commit, for example v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: koumo-desktop-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.parse.outputs.number }}
+      tag: ${{ steps.parse.outputs.tag }}
+    steps:
+      - name: Validate installer version
+        id: parse
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs'
+          const tag = process.env.TAG
+          const match = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag)
+          if (!match || +match[1] > 255 || +match[2] > 255 || +match[3] > 65535)
+            throw Error('Expected vMAJOR.MINOR.PATCH within Windows Installer version limits')
+          appendFileSync(process.env.GITHUB_OUTPUT, 'number=' + tag.slice(1) + '\ntag=' + tag + '\n')
+          NODE
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: windows-x64
+            args: --target x86_64-pc-windows-msvc --bundles nsis,msi
+          - os: macos-latest
+            artifact: macos-universal
+            args: --target universal-apple-darwin --bundles dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install both macOS targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: npm ci
+      - run: npm test
+      - name: Set installer version from release tag
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.number }}
+        run: npm version "$VERSION" --allow-same-version --no-git-tag-version --ignore-scripts
+      - name: Build native installers with embedded frontend
+        run: npm run tauri:build -- ${{ matrix.args }} -- --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/**/release/bundle/nsis/*.exe
+            src-tauri/target/**/release/bundle/msi/*.msi
+            src-tauri/target/**/release/bundle/dmg/*.dmg
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+      # Drafts let the maintainer test all three installers before public release.
+      - name: Attach the complete installer set to a draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s globstar nullglob
+          windows=(installers/windows-x64/**/*.exe)
+          msi=(installers/windows-x64/**/*.msi)
+          mac=(installers/macos-universal/**/*.dmg)
+          [[ ${#windows[@]} == 1 && ${#msi[@]} == 1 && ${#mac[@]} == 1 ]] || { echo 'Incomplete installer set'; exit 1; }
+          commit=$(git rev-parse HEAD)
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            [[ $(git rev-list -n 1 "$TAG") == "$commit" ]] || { echo 'Tag points to another commit'; exit 1; }
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            [[ $(gh release view "$TAG" --json isDraft --jq .isDraft) == true ]] || { echo 'Release already published'; exit 1; }
+            [[ $(gh release view "$TAG" --json targetCommitish --jq .targetCommitish) == "$commit" ]] || { echo 'Draft targets another commit'; exit 1; }
+          else
+            gh release create "$TAG" --target "$commit" --draft --title "叩墨 · KouMo $TAG" \
+              --notes 'Windows x64 可选择 EXE 或 MSI；macOS Universal DMG 适用于 Apple Silicon 与 Intel。'
+          fi
+          gh release upload "$TAG" "${windows[0]}" "${msi[0]}" "${mac[0]}" --clobber

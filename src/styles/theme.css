@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="night"], [data-theme="night"] *));
+
+:root {
+  color-scheme: light;
+  --paper: #f6f4ef;
+  --surface: #ffffff;
+  --surface-subtle: #efece6;
+  --surface-hover: #eae6de;
+  --ink: #1c1b18;
+  --ink-secondary: #524e48;
+  --muted: #847e75;
+  --line: rgba(28, 27, 24, 0.09);
+  --line-strong: rgba(28, 27, 24, 0.18);
+  --jade: #286a56;
+  --jade-soft: rgba(40, 106, 86, 0.1);
+  --seal: #b83b2e;
+  --seal-soft: rgba(184, 59, 46, 0.1);
+  --amber: #9b6b1d;
+  --shadow-sm: 0 1px 2px rgba(28, 27, 24, 0.04);
+  --shadow-md: 0 12px 32px rgba(28, 27, 24, 0.08), 0 2px 6px rgba(28, 27, 24, 0.04);
+  --header-bg: rgba(246, 244, 239, 0.84);
+}
+
+[data-theme="night"] {
+  color-scheme: dark;
+  --paper: #121315;
+  --surface: #191b1e;
+  --surface-subtle: #22252a;
+  --surface-hover: #2a2e34;
+  --ink: #ece8df;
+  --ink-secondary: #aba59b;
+  --muted: #767168;
+  --line: rgba(236, 232, 223, 0.09);
+  --line-strong: rgba(236, 232, 223, 0.19);
+  --jade: #65b89c;
+  --jade-soft: rgba(101, 184, 156, 0.14);
+  --seal: #e06b5d;
+  --seal-soft: rgba(224, 107, 93, 0.15);
+  --amber: #dfb063;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-md: 0 18px 42px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --header-bg: rgba(18, 19, 21, 0.84);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-jade: var(--jade);
+  --color-seal: var(--seal);
+  --color-amber: var(--amber);
+  --color-muted: var(--muted);
+  --font-book: "Charter", "Iowan Old Style", Georgia, "Times New Roman", "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+}
