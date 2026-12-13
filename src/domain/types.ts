@@ -68,6 +68,8 @@ export interface PracticeRound {
 
 // 文库卡片的派生视图，由当前正文版本与已完成轮次计算。
 export interface EssayProgress {
+  attemptedStages: Stage[]
+  dictationAccuracy: number | null
   passedStages: Stage[]
   highestPassed: Stage | null
   masteryPercent: number

@@ -7,6 +7,7 @@ export function Report({
   sentences,
   weak,
   retry,
+  retryFull,
   next,
   back,
 }: {
@@ -14,6 +15,7 @@ export function Report({
   sentences: Sentence[]
   weak: Sentence[]
   retry: () => void
+  retryFull: () => void
   next: () => void
   back: () => void
 }) {
@@ -25,6 +27,13 @@ export function Report({
         {stageNames[round.stage]} · {round.scope === 'weak' ? '琢句重练' : '整篇练习'}
       </p>
       <h1>本轮结算</h1>
+      <p role="status" className="pr-meta">
+        {round.stage === 5 && round.scope === 'full'
+          ? round.sentences.every((sentence) => sentence.passed)
+            ? '本轮已保存 · 脱稿已通关'
+            : '本轮已保存 · 脱稿已练习，订正后可重新挑战全篇'
+          : '本轮已保存'}
+      </p>
       <dl className="pr-metrics">
         <div>
           <dt>准确率</dt>
@@ -105,6 +114,7 @@ export function Report({
           <span className="pr-correct">本轮全部句子零失误、零求助。</span>
         )}
         {round.stage < 5 && <button onClick={next}>进入下一阶</button>}
+        {round.stage === 5 && <button onClick={retryFull}>重做全篇脱稿</button>}
         <button onClick={back}>返回精读</button>
       </div>
     </main>

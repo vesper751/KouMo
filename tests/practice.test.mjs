@@ -11,6 +11,7 @@ const server = await createServer({
 after(() => server.close())
 const { cloze, equal, gradeDictation, hintAt, manuscriptCursor, scoreEdit, tokens } =
   await server.ssrLoadModule('/src/features/practice/engine.ts')
+const { progressOf } = await server.ssrLoadModule('/src/features/library/progress.ts')
 const sentences = ['We write.', "Don\'t rush!", 'Ink dries.'].map((enMarked, i) => ({
   id: String(i),
   enMarked,
@@ -63,4 +64,34 @@ test('successive hints reveal the unresolved word and a deletion does not count 
   assert.equal(hintAt('Ink dries.', 'Ink d', 'relaxed', 2), 'ri')
   assert.equal(scoreEdit('In', 'Inx', 'Ink', 'strict').mistakes, 1)
   assert.equal(scoreEdit('Inx', 'In', 'Ink', 'strict').mistakes, 0)
+})
+
+test('saved dictation attempts appear in progress even before they pass', () => {
+  const essay = { id: 'essay', revision: 1, sentences }
+  const failed = {
+    essayId: essay.id,
+    revision: 1,
+    stage: 5,
+    scope: 'full',
+    finishedAt: '2026-12-12T12:00:00.000Z',
+    accuracyPercent: 50,
+    sentences: sentences.map((s, i) => ({ sentenceId: s.id, passed: i === 0 })),
+  }
+  const retry = {
+    ...failed,
+    scope: 'weak',
+    accuracyPercent: 100,
+    sentences: failed.sentences.slice(1).map((s) => ({ ...s, passed: true })),
+  }
+  const progress = progressOf(essay, [failed, retry])
+  assert.deepEqual(progress.attemptedStages, [5])
+  assert.equal(progress.dictationAccuracy, 50)
+  assert.equal(progress.lastPracticedAt, failed.finishedAt)
+  assert.deepEqual(progress.passedStages, [])
+  const passed = {
+    ...failed,
+    accuracyPercent: 100,
+    sentences: failed.sentences.map((s) => ({ ...s, passed: true })),
+  }
+  assert.deepEqual(progressOf(essay, [failed, retry, passed]).passedStages, [5])
 })

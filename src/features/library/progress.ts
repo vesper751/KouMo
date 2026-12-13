@@ -14,10 +14,12 @@ export function progressOf(essay: Essay, rounds: PracticeRound[], today = new Da
     .filter((r) => r.essayId === essay.id)
     .sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt))
   const current = history.filter((r) => r.revision === essay.revision)
+  const attempted = new Set<Stage>()
   const passed = new Set<Stage>()
   const reviewDays = new Set<string>()
   for (const round of current) {
     if (round.scope !== 'full') continue
+    attempted.add(round.stage)
     const successful = new Set(round.sentences.filter((s) => s.passed).map((s) => s.sentenceId))
     if (essay.sentences.every((s) => successful.has(s.id))) {
       passed.add(round.stage)
@@ -33,6 +35,8 @@ export function progressOf(essay: Essay, rounds: PracticeRound[], today = new Da
     nextReviewDate = day(next)
   }
   return {
+    attemptedStages: [...attempted].sort(),
+    dictationAccuracy: current.filter((r) => r.stage === 5 && r.scope === 'full').at(-1)?.accuracyPercent ?? null,
     passedStages,
     highestPassed: passedStages.at(-1) ?? null,
     masteryPercent: passed.size * 20,

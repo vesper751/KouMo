@@ -36,6 +36,7 @@ export function Workspace({ essay, initial, settings, change, save, back }: Work
         sentences={attempt.sentences}
         weak={weak}
         retry={() => start(round.stage, weak, 'weak')}
+        retryFull={() => start(round.stage)}
         next={() => start(Math.min(5, round.stage + 1) as Stage)}
         back={back}
       />

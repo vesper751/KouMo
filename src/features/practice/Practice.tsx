@@ -80,18 +80,21 @@ export function Practice({
     strictness: settings.strictness,
     clozePercent: settings.clozePercent,
   }))
+  const fullDictation = stage === 5 && scope === 'full'
+  const dictationRetry = stage === 5 && scope === 'weak'
   const mode = grading.strictness
   const current = sentences[index]!
+  const originalNumber = essay.sentences.findIndex((sentence) => sentence.id === current.id) + 1
   const target = plain(current.enMarked)
   const holes = useMemo(() => cloze(current.enMarked, grading.clozePercent), [current, grading])
   const reference = useMemo(
     () => sentences.flatMap((s, i) => tokens(plain(s.enMarked), mode).map((t) => ({ ...t, index: i }))),
     [sentences, mode],
   )
-  const prefix = stage === 5 ? draft.slice(0, caret) : ''
+  const prefix = fullDictation ? draft.slice(0, caret) : ''
   const cursor = useMemo(() => manuscriptCursor(reference, prefix, mode), [reference, prefix, mode])
   const hintWord = reference[cursor.index]
-  const position = stage === 5 ? (hintWord?.index ?? sentences.length - 1) : index
+  const position = fullDictation ? (hintWord?.index ?? sentences.length - 1) : index
   const positionSentence = sentences[position]!
   const latest = useRef(settings)
   latest.current = settings
@@ -154,7 +157,7 @@ export function Practice({
     const change = changedRange(previous, value)
     totals.current.typed += change.end - change.start
     let errors = 0
-    if (stage !== 5) {
+    if (!fullDictation) {
       const score = scoreEdit(previous, value, field === undefined ? target : holes[field]!.text, mode)
       totals.current.graded += score.graded
       totals.current.wrong += score.mistakes
@@ -181,9 +184,9 @@ export function Practice({
     if (gate.current || pending) return
     const key = [position, slot, caret].join('-')
     const depth = hint.key === key ? hint.depth + 1 : 1
-    const expected = stage === 5 ? (hintWord?.raw ?? '') : stage === 2 ? holes[slot]!.text : target
+    const expected = fullDictation ? (hintWord?.raw ?? '') : stage === 2 ? holes[slot]!.text : target
     const given =
-      stage === 5 ? cursor.fragment : stage === 2 ? (slots[slot] ?? '') : draft.slice(0, caret)
+      fullDictation ? cursor.fragment : stage === 2 ? (slots[slot] ?? '') : draft.slice(0, caret)
     const value = hintAt(expected, given, mode, depth)
     if (!value || (hint.key === key && hint.value === value)) return
     touch()
@@ -211,8 +214,13 @@ export function Practice({
       void persist(pending)
       return
     }
+    if (fullDictation && !draft.trim()) {
+      setNotice('请先输入默写内容，再交卷。')
+      input.current?.focus()
+      return
+    }
     touch()
-    if (stage !== 5) {
+    if (!fullDictation) {
       const correct =
         stage === 2
           ? holes.every((h, i) => equal(slots[i] ?? '', h.text, mode))
@@ -220,7 +228,7 @@ export function Practice({
       if (!correct) {
         stats[index]!.mistakes++
         feedback('error')
-        setNotice('尚有未对齐的内容，请继续修改。')
+        setNotice(dictationRetry ? '这句还有出入。按 Tab 提示字母，修改后再核对。' : '尚有未对齐的内容，请继续修改。')
         if (stage === 2)
           blanks.current[holes.findIndex((h, i) => !equal(slots[i] ?? '', h.text, mode))]?.focus()
         else input.current?.focus()
@@ -240,7 +248,7 @@ export function Practice({
       }
     }
     pause()
-    const words = stage === 5 ? gradeDictation(sentences, draft, mode) : undefined
+    const words = fullDictation ? gradeDictation(sentences, draft, mode) : undefined
     if (words) {
       const byId = new Map(stats.map((s) => [s.sentenceId, s]))
       for (const w of words) if (w.kind !== 'correct') byId.get(w.sentenceId)!.mistakes++
@@ -291,7 +299,7 @@ export function Practice({
       speakSentence(positionSentence.enMarked, settings)
     } else if (
       (e.ctrlKey && e.key === 'Enter') ||
-      (stage < 5 && e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey)
+      (!fullDictation && e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey)
     ) {
       e.preventDefault()
       if (!e.repeat) check()
@@ -306,7 +314,7 @@ export function Practice({
     }
   }
   function canLeave() {
-    return !dirty.current || !!pending || confirmAction('离开本轮将清除未结算的输入，继续吗？')
+    return !dirty.current || confirmAction('离开本轮将清除未保存的输入，继续吗？')
   }
   async function preferences(patch: Partial<Settings>) {
     if (changing || saving || pending) return
@@ -335,8 +343,8 @@ export function Practice({
     stage === 2
       ? holes.filter((h, i) => equal(slots[i] ?? '', h.text, mode)).length / holes.length
       : Math.min(1, draft.length / Math.max(1, target.length))
-  const done = stage === 5 ? Math.min(reference.length, tokens(draft, mode).length) : index + fraction
-  const max = stage === 5 ? Math.max(1, reference.length) : sentences.length
+  const done = fullDictation ? Math.min(reference.length, tokens(draft, mode).length) : index + fraction
+  const max = fullDictation ? Math.max(1, reference.length) : sentences.length
   const locked = saving || !!pending
   const inputProps = {
     ref: input,
@@ -403,7 +411,7 @@ export function Practice({
         <span>
           {scope === 'weak' ? '琢句重练 · ' : ''}
           {stageNames[stage]} ·{' '}
-          {stage === 5 ? '全篇默写' : '第 ' + (index + 1) + ' / ' + sentences.length + ' 句'}
+          {fullDictation ? '全篇默写' : '第 ' + (index + 1) + ' / ' + sentences.length + ' 句'}
         </span>
         <div className="pr-dots" aria-label="句子进度">
           {sentences.map((s, i) => (
@@ -463,19 +471,32 @@ export function Practice({
               {firstLetters(target)}
             </p>
           )}
-          {stage !== 5 && (
+          {stage < 5 && (
             <p className={stage === 4 ? 'pr-prompt' : 'pr-translation'}>
               {current.zh || '本句尚未添加译文'}
             </p>
           )}
-          {stage === 4 && settings.showWordGuides && (
+          {dictationRetry && (
+            <>
+              <p className="pr-meta">原文第 {originalNumber} 句</p>
+              {current.zh ? (
+                <p className="pr-prompt">{current.zh}</p>
+              ) : (
+                <>
+                  <p className="pr-translation">本句无中文译文，可按首字母回忆。</p>
+                  <p className="pr-first" lang="en">{firstLetters(target)}</p>
+                </>
+              )}
+            </>
+          )}
+          {(stage === 4 || dictationRetry) && settings.showWordGuides && (
             <div className="pr-guides" aria-label={wordCount(target) + ' 个词'}>
               {Array.from({ length: wordCount(target) }, (_, i) => (
                 <i key={i} />
               ))}
             </div>
           )}
-          {stage === 5 && (
+          {fullDictation && (
             <>
               <button
                 className="ghost pr-zh-toggle"
@@ -497,9 +518,9 @@ export function Practice({
           {stage >= 3 && (
             <textarea
               {...inputProps}
-              className={'pr-manuscript' + (stage === 5 ? ' full' : '')}
-              aria-label={stage === 5 ? '整篇默写' : '逐句默写'}
-              placeholder={stage === 5 ? '在此默写全文…' : '在此写下英文…'}
+              className={'pr-manuscript' + (fullDictation ? ' full' : '')}
+              aria-label={fullDictation ? '整篇默写' : '逐句默写'}
+              placeholder={fullDictation ? '在此默写全文…' : '在此写下英文…'}
             />
           )}
         </div>
@@ -517,7 +538,7 @@ export function Practice({
               ? '正在保存…'
               : pending
                 ? '重试保存'
-                : stage === 5
+                : fullDictation
                   ? '交卷批改'
                   : index === sentences.length - 1
                     ? '核对并结算'
@@ -543,7 +564,7 @@ export function Practice({
             <kbd>Ctrl + Space</kbd> 朗读
           </span>
           <span>
-            <kbd>{stage === 5 ? 'Ctrl + Enter' : 'Enter'}</kbd> {stage === 5 ? '交卷' : '核对 / 下一句'}
+            <kbd>{fullDictation ? 'Ctrl + Enter' : 'Enter'}</kbd> {fullDictation ? '交卷' : '核对 / 下一句'}
           </span>
         </div>
       </section>

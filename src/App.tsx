@@ -277,7 +277,7 @@ function LibraryView({
                     <div className="essay-status-badges">
                       {p.dueToday && <span className="due-pill">待温习</span>}
                       <span className={'stage-pill ' + (p.highestPassed ? 'passed' : '')}>
-                        {p.highestPassed ? '已通 · ' + stages[p.highestPassed] : '未启程'}
+                        {p.highestPassed ? '已通 · ' + stages[p.highestPassed] : p.lastPracticedAt ? '已练习' : '未启程'}
                       </span>
                     </div>
                   </div>
@@ -304,14 +304,14 @@ function LibraryView({
                       title={
                         '五阶进度：' +
                         stageNums
-                          .map((n) => stages[n] + (p.passedStages.includes(n) ? '✓' : '○'))
+                          .map((n) => stages[n] + (p.passedStages.includes(n) ? '已通关' : p.attemptedStages.includes(n) ? '已练习' : '未练习'))
                           .join(' · ')
                       }
                     >
                       {stageNums.map((n) => (
                         <span
                           key={n}
-                          className={'stage-dot ' + (p.passedStages.includes(n) ? 'done' : '')}
+                          className={'stage-dot ' + (p.passedStages.includes(n) ? 'done' : p.attemptedStages.includes(n) ? 'attempted' : '')}
                         />
                       ))}
                     </span>
@@ -606,7 +606,12 @@ export function App() {
               </div>
             </div>
 
-            <Entry passed={essayProgress?.passedStages ?? []} start={stage => setPage({kind:'practice', essay, stage})}/>
+            <Entry
+              attempted={essayProgress?.attemptedStages ?? []}
+              dictationAccuracy={essayProgress?.dictationAccuracy ?? null}
+              passed={essayProgress?.passedStages ?? []}
+              start={(stage) => setPage({ kind: 'practice', essay, stage })}
+            />
             <div className="reader-list">
               {essay.sentences.map((s, i) => (
                 <section key={s.id} className="readingline">

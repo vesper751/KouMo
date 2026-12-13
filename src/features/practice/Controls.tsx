@@ -2,21 +2,42 @@ import { Check, SlidersHorizontal } from 'lucide-react'
 import type { Settings, Stage } from '../../domain/types'
 import { stageNames, stageIds } from './engine'
 
-export function Entry({ passed, start }: { passed: Stage[]; start: (stage: Stage) => void }) {
+export function Entry({
+  attempted,
+  dictationAccuracy,
+  passed,
+  start,
+}: {
+  attempted: Stage[]
+  dictationAccuracy: number | null
+  passed: Stage[]
+  start: (stage: Stage) => void
+}) {
   const next = stageIds.find((s) => !passed.includes(s))
   return (
     <div className="pr-entry" aria-label="五阶练习入口">
       <div className="pr-steps">
-        {stageIds.map((s) => (
-          <button
-            key={s}
-            className={passed.includes(s) ? 'pr-cleared' : ''}
-            onClick={() => start(s)}
-            aria-label={s + ' · ' + stageNames[s] + (passed.includes(s) ? '（已通关）' : '（未通关）')}
-          >
-            {passed.includes(s) && <Check size={13} />} {s} · {stageNames[s]}
-          </button>
-        ))}
+        {stageIds.map((s) => {
+          const cleared = passed.includes(s)
+          const practiced = attempted.includes(s)
+          const status = cleared ? '已通关' : practiced ? '已练习' : '未练习'
+          return (
+            <button
+              key={s}
+              className={cleared ? 'pr-cleared' : ''}
+              onClick={() => start(s)}
+              aria-label={s + ' · ' + stageNames[s] + '（' + status + '）'}
+              title={status}
+            >
+              {cleared && <Check size={13} />} {s} · {stageNames[s]}
+              {s === 5 && dictationAccuracy !== null ? (
+                <small className={cleared ? undefined : 'pr-attempted'}>上次 {dictationAccuracy}%</small>
+              ) : practiced && !cleared ? (
+                <small className="pr-attempted">已练习</small>
+              ) : null}
+            </button>
+          )
+        })}
       </div>
       <button className="primary" onClick={() => start(next ?? 5)}>
         {next ? '开始下一未通关阶段 · ' + stageNames[next] : '重温脱稿'}

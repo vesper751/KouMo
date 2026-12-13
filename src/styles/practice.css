@@ -412,3 +412,10 @@
     transition: none;
   }
 }
+.pr-attempted {
+  color: var(--amber);
+}
+
+.stage-dot.attempted {
+  background: var(--amber);
+}
