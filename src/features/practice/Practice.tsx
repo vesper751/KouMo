@@ -7,12 +7,15 @@ import { speakSentence } from '../library/speech'
 import {
   changedRange,
   cloze,
+  correctionHint,
+  correctWord,
   equal,
   firstLetters,
   gradeDictation,
   hintAt,
   manuscriptCursor,
   scoreEdit,
+  sentenceCorrections,
   stageIds,
   stageNames,
   tokens,
@@ -22,6 +25,7 @@ import { createKeys } from './audio'
 import { confirmAction } from '../../platform/confirm'
 import { Preferences } from './Controls'
 import { Shadow } from './Shadow'
+import type { Correction } from './engine'
 
 interface Props {
   id: string
@@ -59,6 +63,7 @@ export function Practice({
   const [slots, setSlots] = useState<string[]>([])
   const [slot, setSlot] = useState(0)
   const [notice, setNotice] = useState('')
+  const [reviewing, setReviewing] = useState(false)
   const [hint, setHint] = useState({ key: '', value: '', depth: 0 })
   const [saving, setSaving] = useState(false)
   const [changing, setChanging] = useState(false)
@@ -86,6 +91,10 @@ export function Practice({
   const current = sentences[index]!
   const originalNumber = essay.sentences.findIndex((sentence) => sentence.id === current.id) + 1
   const target = plain(current.enMarked)
+  const corrections = useMemo(
+    () => reviewing ? sentenceCorrections(current, draft, mode) : [],
+    [reviewing, current, draft, mode],
+  )
   const holes = useMemo(() => cloze(current.enMarked, grading.clozePercent), [current, grading])
   const reference = useMemo(
     () => sentences.flatMap((s, i) => tokens(plain(s.enMarked), mode).map((t) => ({ ...t, index: i }))),
@@ -180,8 +189,43 @@ export function Practice({
       }
     }
   }
+  function selectIssue(issue: Correction) {
+    input.current?.focus()
+    input.current?.setSelectionRange(issue.start, issue.end)
+  }
+  function applyCorrection(issue: Correction) {
+    if (gate.current || pending) return
+    const fixed = correctWord(draft, issue)
+    stats[index]!.hints++
+    setHint({ key: '', value: '', depth: 0 })
+    setNotice('')
+    setDraft(fixed.text)
+    setCaret(fixed.caret)
+    input.current?.focus()
+    requestAnimationFrame(() => input.current?.setSelectionRange(fixed.caret, fixed.caret))
+  }
   function showHint() {
     if (gate.current || pending) return
+    if (stage === 3) {
+      const issue = reviewing ? corrections[0] : sentenceCorrections(current, draft, mode)[0]
+      if (!issue) {
+        setNotice('本句已写对，按 Enter 继续。')
+        input.current?.focus()
+        return
+      }
+      const key = 'word-' + issue.start
+      const depth = hint.key === key ? hint.depth + 1 : 1
+      const value = correctionHint(issue, mode, depth)
+      if (hint.key !== key || hint.value !== value) {
+        touch()
+        stats[index]!.hints++
+        setHint({ key, value, depth })
+      }
+      setNotice('')
+      if (reviewing || issue.kind === 'extra') selectIssue(issue)
+      else input.current?.focus()
+      return
+    }
     const key = [position, slot, caret].join('-')
     const depth = hint.key === key ? hint.depth + 1 : 1
     const expected = fullDictation ? (hintWord?.raw ?? '') : stage === 2 ? holes[slot]!.text : target
@@ -208,7 +252,7 @@ export function Practice({
       setSaving(false)
     }
   }
-  function check() {
+  function check(skip = false) {
     if (gate.current || changing) return
     if (pending) {
       void persist(pending)
@@ -225,18 +269,39 @@ export function Practice({
         stage === 2
           ? holes.every((h, i) => equal(slots[i] ?? '', h.text, mode))
           : equal(draft, target, mode)
-      if (!correct) {
+      if (!correct && stage === 3 && skip) {
+        const remaining = sentenceCorrections(current, draft, mode)
+          .filter((issue) => issue.kind === 'missing')
+          .reduce((sum, issue) => sum + issue.expected.length, 0)
+        totals.current.graded += remaining
+        totals.current.wrong += remaining
+        stats[index]!.mistakes = Math.max(1, stats[index]!.mistakes)
+      } else if (!correct) {
         stats[index]!.mistakes++
         feedback('error')
+        if (stage === 3) {
+          setHint({ key: '', value: '', depth: 0 })
+          if (!draft.trim()) {
+            setNotice('请先写下英文，或按 Tab 查看首词提示。')
+            input.current?.focus()
+            return
+          }
+          setReviewing(true)
+          setNotice('')
+          const first = sentenceCorrections(current, draft, mode)[0]
+          if (first) selectIssue(first)
+          return
+        }
         setNotice(dictationRetry ? '这句还有出入。按 Tab 提示字母，修改后再核对。' : '尚有未对齐的内容，请继续修改。')
         if (stage === 2)
           blanks.current[holes.findIndex((h, i) => !equal(slots[i] ?? '', h.text, mode))]?.focus()
         else input.current?.focus()
         return
       }
-      stats[index]!.passed = true
+      stats[index]!.passed = correct
       if (index + 1 < sentences.length) {
-        feedback('complete')
+        if (correct) feedback('complete')
+        setReviewing(false)
         setDraft('')
         setSlots([])
         setSlot(0)
@@ -299,7 +364,8 @@ export function Practice({
       speakSentence(positionSentence.enMarked, settings)
     } else if (
       (e.ctrlKey && e.key === 'Enter') ||
-      (!fullDictation && e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey)
+      (!fullDictation && (stage !== 3 || e.target instanceof HTMLTextAreaElement) &&
+        e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey)
     ) {
       e.preventDefault()
       if (!e.repeat) check()
@@ -418,7 +484,7 @@ export function Practice({
             <i
               key={s.id}
               title={'第 ' + (i + 1) + ' 句'}
-              className={i === position ? 'current' : i < position ? 'done' : ''}
+              className={i === position ? 'current' : i < position ? (stage === 3 && !stats[i]!.passed ? 'skipped' : 'done') : ''}
             />
           ))}
         </div>
@@ -531,9 +597,29 @@ export function Practice({
                 提示 <b lang="en">{hint.value}</b>
               </>
             ))}
+          {reviewing && !notice && (
+            corrections.length ? (
+              <div className="pr-corrections">
+                <p>{corrections.length} 处需修改，点击下方词条可直接订正。</p>
+                {corrections.map((issue) => (
+                  <button
+                    key={issue.start + '-' + issue.word + '-' + issue.kind}
+                    disabled={locked}
+                    onClick={() => applyCorrection(issue)}
+                  >
+                    {issue.kind === 'extra' ? '多写' : '第 ' + issue.word + ' 词'}
+                    {issue.kind === 'missing' && '漏写'}
+                    {issue.actual && <del className="pr-wrong" lang="en">{issue.actual}</del>}
+                    {issue.kind === 'replacement' && '→'}
+                    {issue.expected && <strong className={issue.kind === 'missing' ? 'pr-missing' : 'pr-correct'} lang="en">{issue.expected}</strong>}
+                  </button>
+                ))}
+              </div>
+            ) : <p className="pr-correct">本句已写对，按 Enter 继续。</p>
+          )}
         </div>
         <div className="pr-actions">
-          <button ref={checking} className="primary" disabled={saving || changing} onClick={check}>
+          <button ref={checking} className="primary" disabled={saving || changing} onClick={() => check()}>
             {saving
               ? '正在保存…'
               : pending
@@ -544,6 +630,11 @@ export function Practice({
                     ? '核对并结算'
                     : '核对 / 下一句'}
           </button>
+          {stage === 3 && !locked && !equal(draft, target, mode) && (
+            <button className="ghost" disabled={changing} onClick={() => check(true)}>
+              {index === sentences.length - 1 ? '跳过并结算' : '跳过本句'}
+            </button>
+          )}
           <button className="ghost" disabled={locked} onClick={showHint}>
             提示字母
           </button>

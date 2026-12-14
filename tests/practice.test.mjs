@@ -12,6 +12,8 @@ after(() => server.close())
 const { cloze, equal, gradeDictation, hintAt, manuscriptCursor, scoreEdit, tokens } =
   await server.ssrLoadModule('/src/features/practice/engine.ts')
 const { progressOf } = await server.ssrLoadModule('/src/features/library/progress.ts')
+const { sentenceCorrections, correctWord, correctionHint } =
+  await server.ssrLoadModule('/src/features/practice/engine.ts')
 const sentences = ['We write.', "Don\'t rush!", 'Ink dries.'].map((enMarked, i) => ({
   id: String(i),
   enMarked,
@@ -94,4 +96,27 @@ test('saved dictation attempts appear in progress even before they pass', () => 
     sentences: failed.sentences.map((s) => ({ ...s, passed: true })),
   }
   assert.deepEqual(progressOf(essay, [failed, retry, passed]).passedStages, [5])
+})
+
+test('first-letter review identifies and repairs errors without shifting the matching words', () => {
+  const sentence = { id: 's', enMarked: 'We **write** in blue ink.' }
+  let draft = 'We  writf\nblue ink. extra'
+  const issues = sentenceCorrections(sentence, draft, 'relaxed')
+  assert.deepEqual(issues.map(i => i.kind), ['replacement', 'missing', 'extra'])
+  assert.equal(draft.slice(issues[0].start, issues[0].end), 'writf')
+  assert.equal(correctionHint(issues[0], 'relaxed', 1), '第 2 词 · write')
+  assert.match(correctionHint(issues[2], 'relaxed', 1), /多写.*extra/)
+  for (const issue of issues.reverse()) draft = correctWord(draft, issue).text
+  assert(equal(draft, sentence.enMarked.replaceAll('**', ''), 'relaxed'))
+})
+
+test('first-letter review handles repeated words, trailing omissions, case and punctuation', () => {
+  const sentence = { id: 's', enMarked: "Don't rush!" }
+  assert.deepEqual(sentenceCorrections(sentence, 'dont rush', 'relaxed'), [])
+  assert.equal(sentenceCorrections(sentence, 'dont rush', 'strict').length, 2)
+  const missing = sentenceCorrections(sentence, "Don't", 'strict')[0]
+  assert.equal(correctWord("Don't", missing).text, "Don't rush!")
+  const repeated = "Don't rush! rush!"
+  const extra = sentenceCorrections(sentence, repeated, 'strict')[0]
+  assert.equal(correctWord(repeated, extra).text, "Don't rush!")
 })

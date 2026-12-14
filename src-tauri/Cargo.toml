@@ -1,6 +1,6 @@
 [package]
 name = "koumo"
-version = "1.0.1"
+version = "1.0.2"
 description = "叩墨 · 英语范文打字记忆工具"
 authors = ["Vesper"]
 license = "MIT"

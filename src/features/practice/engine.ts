@@ -110,9 +110,69 @@ export function hintAt(target: string, draft: string, mode: Strictness, depth: n
 }
 
 export function tokens(text: string, mode: Strictness) {
-  return (text.match(/\S+/gu) ?? [])
-    .map((raw) => ({ raw, key: projection(raw, mode).value }))
+  return Array.from(text.matchAll(/\S+/gu), (match) => ({
+    raw: match[0],
+    key: projection(match[0], mode).value,
+    start: match.index!,
+  }))
     .filter((t) => t.key)
+}
+
+export interface Correction {
+  kind: 'replacement' | 'missing' | 'extra'
+  word: number
+  start: number
+  end: number
+  actual: string
+  expected: string
+}
+
+// Keep indices in the original textarea, including line breaks and ignored punctuation.
+export function sentenceCorrections(sentence: Sentence, draft: string, mode: Strictness) {
+  const written = tokens(draft, mode)
+  const issues: Correction[] = []
+  let word = 1
+  let typed = 0
+  for (const diff of gradeDictation([sentence], draft, mode)) {
+    if (diff.kind !== 'correct') {
+      const start = written[typed]?.start ?? draft.length
+      const actual = diff.kind === 'missing' ? '' : diff.actual
+      issues.push({
+        kind: diff.kind,
+        word: diff.kind === 'extra' ? typed + 1 : word,
+        start,
+        end: start + actual.length,
+        actual,
+        expected: diff.kind === 'extra' ? '' : diff.expected,
+      })
+    }
+    if (diff.kind !== 'missing') typed++
+    if (diff.kind !== 'extra') word++
+  }
+  return issues
+}
+
+export function correctWord(draft: string, issue: Correction) {
+  const left = draft.slice(0, issue.start)
+  const right = draft.slice(issue.end)
+  if (issue.kind === 'extra') {
+    const before = right ? left : left.trimEnd()
+    return { text: before + right.trimStart(), caret: before.length }
+  }
+  const prefix = /\S$/.test(left) ? ' ' : ''
+  const suffix = /^\S/.test(right) ? ' ' : ''
+  const before = left + prefix + issue.expected + suffix
+  return { text: before + right, caret: before.length }
+}
+
+export function correctionHint(issue: Correction, mode: Strictness, depth: number) {
+  if (issue.kind === 'extra') return '多写了「' + issue.actual + '」，请删除'
+  const expected = projection(issue.expected, mode)
+  const actual = projection(issue.actual, mode)
+  let prefix = 0
+  while (prefix < expected.value.length && expected.value[prefix] === actual.value[prefix]) prefix++
+  const end = expected.offsets[prefix + depth] ?? issue.expected.length
+  return '第 ' + issue.word + ' 词 · ' + issue.expected.slice(0, end)
 }
 
 // Follow the caret through the manuscript. Exact words can re-anchor a writer

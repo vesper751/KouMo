@@ -150,6 +150,9 @@
 .pr-dots .done {
   background: var(--jade);
 }
+.pr-dots .skipped {
+  background: var(--amber);
+}
 .pr-dots .current {
   border-color: var(--ink);
 }
@@ -307,6 +310,27 @@
 .pr-status b {
   font: 20px var(--font-serif-en);
   color: var(--jade);
+}
+.pr-corrections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px 12px;
+}
+.pr-corrections p {
+  width: 100%;
+}
+.pr-corrections button {
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+}
+.pr-corrections [lang='en'] {
+  font: 18px var(--font-serif-en);
+}
+.pr-corrections del {
+  text-decoration: line-through;
 }
 .pr-shortcuts {
   margin-top: 30px;

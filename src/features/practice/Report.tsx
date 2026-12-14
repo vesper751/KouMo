@@ -97,7 +97,10 @@ export function Report({
           <tbody>
             {round.sentences.map((r, i) => (
               <tr key={r.sentenceId}>
-                <td lang="en">{plain(sentences[i]!.enMarked)}</td>
+                <td lang="en">
+                  {round.stage === 3 && !r.passed && <span className="pr-attempted" lang="zh">已跳过 · </span>}
+                  {plain(sentences[i]!.enMarked)}
+                </td>
                 <td>{r.mistakes}</td>
                 <td>{r.hints}</td>
               </tr>
